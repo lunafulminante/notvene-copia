@@ -102,6 +102,18 @@ _SELECT_BASE = """
     WHERE p.id_casa = %s
 """
 
+_GROUP_BY_BASE = """
+    GROUP BY
+        p.id_producto,
+        p.nombre_producto,
+        c.nombre_categoria,
+        COALESCE(pr.nombre_presentacion, p.presentacion),
+        s.nombre_subcategoria,
+        p.cantidad,
+        p.fecha_vencimiento,
+        p.stock_minimo
+"""
+
 
 def list_products(id_casa: int = 1) -> list[dict]:
     """Lista los productos de una casa."""
@@ -111,8 +123,8 @@ def list_products(id_casa: int = 1) -> list[dict]:
     try:
         cursor.execute(
             _SELECT_BASE
+            + _GROUP_BY_BASE
             + """
-            GROUP BY p.id_producto
             ORDER BY p.id_producto
             """,
             (id_casa,),
@@ -144,8 +156,8 @@ def get_product(
             _SELECT_BASE
             + """
             AND p.id_producto = %s
-            GROUP BY p.id_producto
-            """,
+            """
+            + _GROUP_BY_BASE,
             (id_casa, id_producto),
         )
         row = cursor.fetchone()

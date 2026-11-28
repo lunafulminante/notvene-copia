@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from pydantic import ValidationError
 
+from app import products_repo
 from app.auth import create_access_token, decode_access_token
 from app.database import get_connection
 from app.passwords import hash_password, verify_password_and_update
@@ -110,15 +111,56 @@ class DatabaseConfigurationTests(unittest.TestCase):
             password="test-password",
             database="test-db",
             port=3307,
+            ssl_disabled=False,
             ssl_ca="ca.pem",
             ssl_verify_cert=True,
             ssl_verify_identity=True,
         )
 
+    @patch.dict(
+        "os.environ",
+        {
+            "NOTVENCE_DB_USER": "test-user",
+            "NOTVENCE_DB_PASSWORD": "test-password",
+            "NOTVENCE_DB_SSL": "true",
+        },
+        clear=True,
+    )
+    def test_ssl_requires_a_ca_certificate(self):
+        with self.assertRaisesRegex(RuntimeError, "NOTVENCE_DB_SSL_CA"):
+            get_connection()
+
     @patch.dict("os.environ", {}, clear=True)
     def test_connection_requires_database_credentials(self):
         with self.assertRaisesRegex(RuntimeError, "NOTVENCE_DB_USER"):
             get_connection()
+
+
+class ProductRepositoryQueryTests(unittest.TestCase):
+    @patch("app.products_repo.get_connection")
+    def test_product_queries_group_all_selected_columns(self, get_connection):
+        cursor = get_connection.return_value.cursor.return_value
+        cursor.fetchall.return_value = []
+        cursor.fetchone.return_value = None
+
+        products_repo.list_products(7)
+        products_repo.get_product("NV-001", 7)
+
+        selected_columns = (
+            "p.id_producto",
+            "p.nombre_producto",
+            "c.nombre_categoria",
+            "COALESCE(pr.nombre_presentacion, p.presentacion)",
+            "s.nombre_subcategoria",
+            "p.cantidad",
+            "p.fecha_vencimiento",
+            "p.stock_minimo",
+        )
+        for execution in cursor.execute.call_args_list:
+            group_by_clause = execution.args[0].split("GROUP BY", 1)[1]
+            for column in selected_columns:
+                with self.subTest(column=column):
+                    self.assertIn(column, group_by_clause)
 
 
 class PasswordHashTests(unittest.TestCase):

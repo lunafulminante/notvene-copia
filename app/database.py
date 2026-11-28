@@ -31,8 +31,21 @@ def get_connection():
     }
 
     ssl_ca = os.getenv("NOTVENCE_DB_SSL_CA")
+    ssl_enabled = os.getenv("NOTVENCE_DB_SSL", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+    if ssl_enabled and not ssl_ca:
+        raise RuntimeError(
+            "NOTVENCE_DB_SSL requiere configurar NOTVENCE_DB_SSL_CA."
+        )
+
     if ssl_ca:
         connection_options.update(
+            ssl_disabled=False,
             ssl_ca=ssl_ca,
             ssl_verify_cert=True,
             ssl_verify_identity=True,

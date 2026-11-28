@@ -27,27 +27,27 @@ from app.store import (
 # INICIALIZACIÓN DE LA APLICACIÓN FASTAPI
 # =======================================
 
-app = FastAPI(title="NOTVENCE")
+fastapi_app = FastAPI(title="NOTVENCE")
+app = fastapi_app
 additional_cors_origins = [
     origin.strip()
     for origin in os.getenv("NOTVENCE_CORS_ORIGINS", "").split(",")
     if origin.strip()
 ]
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=additional_cors_origins,
-    allow_origin_regex=(
+cors_options = {
+    "allow_origins": additional_cors_origins,
+    "allow_origin_regex": (
         r"^https?://(?:localhost|127(?:\.\d{1,3}){3}|"
         r"10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|"
         r"172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2})(?::\d+)?$"
     ),
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
-    allow_headers=[
+    "allow_methods": ["GET", "POST", "PUT", "DELETE"],
+    "allow_headers": [
         "Authorization",
         "Content-Type",
         "ngrok-skip-browser-warning",
     ],
-)
+}
 
 # Configurar el directorio de templates (HTML)
 templates = Jinja2Templates(directory="app/templates")
@@ -931,3 +931,6 @@ def prueba_db():
             "mensaje": "Error al conectar con la base de datos",
             "error": str(e)
         }
+
+
+app = CORSMiddleware(app=fastapi_app, **cors_options)

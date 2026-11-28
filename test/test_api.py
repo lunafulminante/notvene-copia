@@ -15,7 +15,7 @@ notification_stub = ModuleType("app.notificaciones")
 notification_stub.enviar_aviso = lambda **kwargs: None
 sys.modules.setdefault("app.notificaciones", notification_stub)
 
-from app.main import app
+from app.main import app, fastapi_app
 from app.store import CUSTOM_SHOPPING_ITEMS, SHOPPING_ITEMS, SHOPPING_REMOVED
 
 
@@ -43,12 +43,12 @@ class ApiTests(unittest.TestCase):
         self.original_custom_items = deepcopy(CUSTOM_SHOPPING_ITEMS)
         self.original_shopping_items = deepcopy(SHOPPING_ITEMS)
         self.original_removed_items = set(SHOPPING_REMOVED)
-        app.dependency_overrides[get_current_user_casa] = lambda: ("tester", 7)
+        fastapi_app.dependency_overrides[get_current_user_casa] = lambda: ("tester", 7)
         self.client = TestClient(app, follow_redirects=False)
 
     def tearDown(self):
         self.client.close()
-        app.dependency_overrides.pop(get_current_user_casa, None)
+        fastapi_app.dependency_overrides.pop(get_current_user_casa, None)
         CUSTOM_SHOPPING_ITEMS.clear()
         CUSTOM_SHOPPING_ITEMS.update(self.original_custom_items)
         SHOPPING_ITEMS.clear()
@@ -57,7 +57,7 @@ class ApiTests(unittest.TestCase):
         SHOPPING_REMOVED.update(self.original_removed_items)
 
     def test_api_rejects_requests_without_authentication(self):
-        app.dependency_overrides.pop(get_current_user_casa, None)
+        fastapi_app.dependency_overrides.pop(get_current_user_casa, None)
 
         response = self.client.get("/api/productos")
 
@@ -68,6 +68,20 @@ class ApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
+
+    @patch("app.api.dashboard.products_repo.list_products", side_effect=RuntimeError("query failed"))
+    def test_unhandled_api_errors_include_cors_headers(self, _list_products):
+        with TestClient(app, raise_server_exceptions=False) as client:
+            response = client.get(
+                "/api/dashboard",
+                headers={"Origin": "http://localhost:8081"},
+            )
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(
+            response.headers["access-control-allow-origin"],
+            "http://localhost:8081",
+        )
 
     @patch("app.api.auth.get_connection")
     def test_login_returns_access_token_for_valid_credentials(self, get_connection):
