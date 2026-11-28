@@ -193,8 +193,8 @@ def list_nfc_tags(user_casa: tuple[str, int] = Depends(get_current_user_casa)):
     cursor.execute(
         """
         SELECT id, uid_tag, nombre, activo,
-               DATE_FORMAT(creado_en, '%%Y-%%m-%%dT%%H:%%i:%%sZ') AS creado_en,
-               DATE_FORMAT(ultimo_uso, '%%Y-%%m-%%dT%%H:%%i:%%sZ') AS ultimo_uso
+               DATE_FORMAT(creado_en, '%%Y-%%m-%%dT%%H:%%i:%%SZ') AS creado_en,
+               DATE_FORMAT(ultimo_uso, '%%Y-%%m-%%dT%%H:%%i:%%SZ') AS ultimo_uso
         FROM casa_nfc
         WHERE id_casa = %s
         ORDER BY creado_en DESC
@@ -235,7 +235,7 @@ def provision_nfc_tag(
         tag_id = cursor.lastrowid
         cursor.execute(
             """
-            SELECT DATE_FORMAT(creado_en, '%%Y-%%m-%%dT%%H:%%i:%%sZ') AS creado_en
+            SELECT DATE_FORMAT(creado_en, '%%Y-%%m-%%dT%%H:%%i:%%SZ') AS creado_en
             FROM casa_nfc
             WHERE id = %s
             """,
