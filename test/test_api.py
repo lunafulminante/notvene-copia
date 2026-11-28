@@ -343,6 +343,29 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["subcategorias"], ["Granos"])
 
+    @patch("app.api.categorias.catalog_options")
+    def test_category_options_endpoint_returns_subcategories_and_presentations(
+        self, catalog_options
+    ):
+        catalog_options.return_value = {
+            "Alimentos": {"presentaciones": ["Kg"], "subcategorias": ["Granos"]}
+        }
+
+        response = self.client.get(
+            "/api/categorias/Alimentos/opciones",
+            headers={"Authorization": f"Bearer {create_access_token('tester')}"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                "categoria": "Alimentos",
+                "subcategorias": ["Granos"],
+                "presentaciones": ["Kg"],
+            },
+        )
+
     @patch("app.products_repo.list_products")
     def test_dashboard_and_alerts_use_house_inventory(self, list_products):
         expiring = product_fixture(

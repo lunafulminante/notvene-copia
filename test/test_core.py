@@ -138,6 +138,27 @@ class DatabaseConfigurationTests(unittest.TestCase):
 
 class ProductRepositoryQueryTests(unittest.TestCase):
     @patch("app.products_repo.get_connection")
+    def test_catalog_options_batches_subcategory_and_presentation_inserts(
+        self, get_connection
+    ):
+        cursor = get_connection.return_value.cursor.return_value
+        cursor.fetchall.side_effect = [
+            [(1, "Alimentos")],
+            [
+                ("Alimentos", "Granos", None),
+                ("Alimentos", None, "Kg"),
+            ],
+        ]
+
+        options = products_repo.catalog_options()
+
+        self.assertEqual(options["Alimentos"]["subcategorias"], ["Granos"])
+        self.assertEqual(options["Alimentos"]["presentaciones"], ["Kg"])
+        self.assertEqual(cursor.executemany.call_count, 2)
+        self.assertEqual(cursor.execute.call_count, 2)
+        get_connection.return_value.commit.assert_called_once()
+
+    @patch("app.products_repo.get_connection")
     def test_product_queries_group_all_selected_columns(self, get_connection):
         cursor = get_connection.return_value.cursor.return_value
         cursor.fetchall.return_value = []

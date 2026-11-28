@@ -240,26 +240,36 @@ def catalog_options() -> dict:
             for id_categoria, nombre in cursor.fetchall()
         }
 
-        for categoria, id_categoria in categorias.items():
-            for nombre in SUBCATEGORIES.get(categoria, []):
-                cursor.execute(
-                    """
-                    INSERT IGNORE INTO subcategoria
-                        (id_categoria, nombre_subcategoria)
-                    VALUES (%s, %s)
-                    """,
-                    (id_categoria, nombre),
-                )
+        subcategory_rows = [
+            (id_categoria, nombre)
+            for categoria, id_categoria in categorias.items()
+            for nombre in SUBCATEGORIES.get(categoria, [])
+        ]
+        presentation_rows = [
+            (id_categoria, nombre)
+            for categoria, id_categoria in categorias.items()
+            for nombre in PRESENTATIONS.get(categoria, [])
+        ]
 
-            for nombre in PRESENTATIONS.get(categoria, []):
-                cursor.execute(
-                    """
-                    INSERT IGNORE INTO presentacion
-                        (id_categoria, nombre_presentacion)
-                    VALUES (%s, %s)
-                    """,
-                    (id_categoria, nombre),
-                )
+        if subcategory_rows:
+            cursor.executemany(
+                """
+                INSERT IGNORE INTO subcategoria
+                    (id_categoria, nombre_subcategoria)
+                VALUES (%s, %s)
+                """,
+                subcategory_rows,
+            )
+
+        if presentation_rows:
+            cursor.executemany(
+                """
+                INSERT IGNORE INTO presentacion
+                    (id_categoria, nombre_presentacion)
+                VALUES (%s, %s)
+                """,
+                presentation_rows,
+            )
 
         conexion.commit()
 

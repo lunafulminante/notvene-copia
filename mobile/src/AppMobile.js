@@ -22,7 +22,7 @@ import {
 import NfcManager, { Ndef, NfcTech } from "react-native-nfc-manager";
 
 import { listAlertas } from "./api/alertas";
-import { listPresentaciones, listSubcategorias } from "./api/categorias";
+import { listCategoryOptions } from "./api/categorias";
 import { addShoppingItem, deleteShoppingItem, listShoppingItems, updateShoppingItem } from "./api/compras";
 import { clearToken, getStoredUsername, getToken, setStoredUsername, setToken } from "./api/client";
 import { getDashboard } from "./api/dashboard";
@@ -1004,11 +1004,11 @@ async function startVoice() {
   
   useEffect(() => {
     let active = true;
-    Promise.all([listSubcategorias(category), listPresentaciones(category)])
-      .then(([sub, pres]) => {
+    listCategoryOptions(category)
+      .then((options) => {
         if (active) {
-          setSubcategories(sub.subcategorias || []);
-          setPresentations(pres.presentaciones || []);
+          setSubcategories(options.subcategorias || []);
+          setPresentations(options.presentaciones || []);
         }
       })
       .catch((caught) => { if (active) setError(messageOf(caught)); });

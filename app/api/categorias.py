@@ -7,6 +7,20 @@ from app.products_repo import catalog_options
 router = APIRouter(tags=["Categorías"])
 
 
+@router.get(
+    "/categorias/{categoria}/opciones",
+    summary="Subcategorías y presentaciones disponibles para una categoría",
+)
+def listar_opciones(categoria: str, user: str = Depends(get_bearer_user)):
+    options = catalog_options()
+    if categoria not in options:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Categoría '{categoria}' no encontrada.",
+        )
+    return {"categoria": categoria, **options[categoria]}
+
+
 @router.get("/categorias", summary="Lista las categorías disponibles")
 def listar_categorias(user: str = Depends(get_bearer_user)):
     return {"categorias": sorted(catalog_options().keys())}
