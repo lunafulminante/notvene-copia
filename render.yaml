@@ -17,9 +17,26 @@ services:
         sync: false
       - key: NOTVENCE_DB_PASSWORD
         sync: false
+      - key: NOTVENCE_DB_SSL
+        sync: false
+      - key: NOTVENCE_DB_SSL_CA
+        sync: false
+      - key: NOTVENCE_CORS_ORIGINS
+        value: https://notvence-mobile-web.onrender.com
       - key: NOTVENCE_JWT_SECRET
         generateValue: true
+
       - key: NOTVENCE_COOKIE_SECURE
         value: "true"
       - key: NOTVENCE_EMAIL_ENABLED
         value: "false"
+
+  - type: web
+    name: notvence-mobile-web
+    runtime: static
+    buildCommand: npm ci --prefix mobile && npm run build:web --prefix mobile
+    staticPublishPath: ./mobile/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
