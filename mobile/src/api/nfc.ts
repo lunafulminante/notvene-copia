@@ -14,7 +14,7 @@ export interface NfcProvision extends NfcTag {
   tag_secret: string;
 }
 
-export function loginWithNfc(uid_tag: string, tag_secret: string) {
+export function loginWithNfc(uid_tag: string | undefined, tag_secret: string) {
   return apiRequest<AuthResponse>("/auth/nfc-login", {
     method: "POST",
     body: { uid_tag, tag_secret },
@@ -26,7 +26,7 @@ export function listNfcTags() {
   return apiRequest<NfcTag[]>("/auth/nfc-tags");
 }
 
-export function provisionNfcTag(uid_tag: string, nombre = "Tag principal") {
+export function provisionNfcTag(uid_tag: string | undefined, nombre = "Tag principal") {
   return apiRequest<NfcProvision>("/auth/nfc-tags", {
     method: "POST",
     body: { uid_tag, nombre },

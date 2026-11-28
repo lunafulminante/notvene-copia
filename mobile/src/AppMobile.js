@@ -608,12 +608,17 @@ function LoginScreen({ onAuthenticated }) {
               ? login(username, password)
               : register(username, email, password))}
           />
-          {Platform.OS !== "web" ? (
+          {Platform.OS !== "web" || isWebNfcSupported() ? (
             <AppButton
-              title="Ingresar con NFC"
+              title={busy ? "Acerca el tag al teléfono..." : "Ingresar con NFC"}
               variant="secondary"
               disabled={busy}
               onPress={() => submit(async () => {
+                if (Platform.OS === "web") {
+                  const credential = await readWebNfcCredential();
+                  return loginWithNfc(credential.uid_tag, credential.tag_secret);
+                }
+
                 await NfcManager.start();
                 await NfcManager.requestTechnology(NfcTech.Ndef);
                 try {
@@ -624,15 +629,19 @@ function LoginScreen({ onAuthenticated }) {
                   );
                   if (!tag?.id || !record?.payload) throw new Error("El tag no contiene una credencial NotVence.");
                   const statusLength = record.payload[0] & 0x3f;
-                  const data = JSON.parse(String.fromCharCode(...record.payload.slice(statusLength + 1)));
+                  const data = parseNfcCredential(
+                    String.fromCharCode(...record.payload.slice(statusLength + 1)),
+                  );
                   const uid = Array.from(tag.id).map((item) => item.toString(16).padStart(2, "0")).join("").toUpperCase();
-                  return loginWithNfc(uid, data.tag_secret);
+                  return loginWithNfc(data.uid_tag || uid, data.tag_secret);
                 } finally {
                   await NfcManager.cancelTechnologyRequest();
                 }
               })}
             />
-          ) : null}
+          ) : (
+            <Text style={styles.mutedText}>El acceso NFC desde navegador requiere Chrome en Android con NFC activado.</Text>
+          )}
           <Text style={styles.authFootnote}>Inventario doméstico simple, ordenado y seguro.</Text>
         </Panel>
       </KeyboardAvoidingView>
@@ -1331,8 +1340,104 @@ async function scanUidOnly() {
   }
 }
 
+function isWebNfcSupported() {
+  return (
+    Platform.OS === "web" &&
+    typeof window !== "undefined" &&
+    window.isSecureContext &&
+    "NDEFReader" in window
+  );
+}
+
+function parseNfcCredential(text) {
+  let credential;
+  try {
+    credential = JSON.parse(text);
+  } catch {
+    throw new Error("El tag no contiene una credencial NotVence válida.");
+  }
+
+  if (
+    !credential ||
+    typeof credential.tag_secret !== "string" ||
+    credential.tag_secret.length < 32 ||
+    (credential.uid_tag !== undefined && typeof credential.uid_tag !== "string")
+  ) {
+    throw new Error("El tag no contiene una credencial NotVence válida.");
+  }
+
+  return credential;
+}
+
+function readWebNfcCredential() {
+  if (!isWebNfcSupported()) {
+    throw new Error("NFC web requiere Chrome en Android y una conexión HTTPS.");
+  }
+
+  const reader = new window.NDEFReader();
+  const controller = new AbortController();
+
+  return new Promise((resolve, reject) => {
+    let completed = false;
+    let timeout;
+
+    const finish = (error, credential) => {
+      if (completed) return;
+      completed = true;
+      clearTimeout(timeout);
+      reader.removeEventListener("reading", onReading);
+      reader.removeEventListener("readingerror", onReadingError);
+      controller.abort();
+      if (error) reject(error);
+      else resolve(credential);
+    };
+
+    const onReading = (event) => {
+      const record = event.message.records.find((item) => item.recordType === "text");
+      if (!record) {
+        finish(new Error("El tag no contiene una credencial NotVence."));
+        return;
+      }
+
+      try {
+        const text = new TextDecoder(record.encoding || "utf-8").decode(record.data);
+        finish(null, parseNfcCredential(text));
+      } catch (caught) {
+        finish(caught);
+      }
+    };
+
+    const onReadingError = () => {
+      finish(new Error("No se pudo leer el tag NFC. Intenta acercarlo nuevamente."));
+    };
+
+    reader.addEventListener("reading", onReading);
+    reader.addEventListener("readingerror", onReadingError);
+    timeout = setTimeout(
+      () => finish(new Error("No se detectó ningún tag NFC. Intenta nuevamente.")),
+      30000,
+    );
+
+    try {
+      reader.scan({ signal: controller.signal }).catch((caught) => {
+        if (!completed) finish(caught);
+      });
+    } catch (caught) {
+      finish(caught);
+    }
+  });
+}
+
 async function writeCredential(provision) {
-  const bytes = Ndef.encodeMessage([Ndef.textRecord(JSON.stringify({ tag_secret: provision.tag_secret }), "en")]);
+  const bytes = Ndef.encodeMessage([
+    Ndef.textRecord(
+      JSON.stringify({
+        uid_tag: provision.uid_tag,
+        tag_secret: provision.tag_secret,
+      }),
+      "en",
+    ),
+  ]);
   await NfcManager.requestTechnology(NfcTech.Ndef);
   try {
     await NfcManager.ndefHandler.writeNdefMessage(bytes);
@@ -1341,9 +1446,31 @@ async function writeCredential(provision) {
   }
 }
 
+async function writeWebCredential(provision) {
+  if (!isWebNfcSupported()) {
+    throw new Error("Escribir tags desde web requiere Chrome en Android y una conexión HTTPS.");
+  }
+
+  const reader = new window.NDEFReader();
+  await reader.write({
+    records: [
+      {
+        recordType: "text",
+        data: JSON.stringify({
+          uid_tag: provision.uid_tag,
+          tag_secret: provision.tag_secret,
+        }),
+        lang: "en",
+      },
+    ],
+    overwrite: true,
+  });
+}
+
 function AccountScreen({ username, onLogout }) {
   const [tagName, setTagName] = useState("Tag principal");
   const [tags, setTags] = useState([]);
+  const [pendingProvision, setPendingProvision] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -1373,10 +1500,61 @@ function AccountScreen({ username, onLogout }) {
     }
   }
 
+  async function prepareWebTag() {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const provision = await provisionNfcTag(undefined, tagName);
+      setPendingProvision(provision);
+      setMessage("Tag preparado. Pulsa «Escribir credencial» y acerca el NTAG215.");
+      await reloadTags();
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function writeWebTag() {
+    if (!pendingProvision) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await writeWebCredential(pendingProvision);
+      setPendingProvision(null);
+      setMessage("Tag registrado y credencial escrita correctamente.");
+      await reloadTags();
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelWebTag() {
+    if (!pendingProvision) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await revokeNfcTag(pendingProvision.id);
+      setPendingProvision(null);
+      setMessage("Registro NFC cancelado.");
+      await reloadTags();
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function removeTag(tag) {
     if (!(await confirmAction("Revocar tag", `¿Revocar "${tag.nombre}"?`))) return;
     try {
       await revokeNfcTag(tag.id);
+      if (pendingProvision?.id === tag.id) setPendingProvision(null);
       await reloadTags();
     } catch (caught) {
       setError(messageOf(caught));
@@ -1393,8 +1571,35 @@ function AccountScreen({ username, onLogout }) {
       </Panel>
       <Panel>
         <SectionTitle title="Acceso NFC" />
-        {Platform.OS === "web" ? (
-          <Text style={styles.mutedText}>El registro NFC está disponible desde la app instalada en un dispositivo compatible.</Text>
+        {Platform.OS === "web" && isWebNfcSupported() ? (
+          <>
+            <Text style={styles.mutedText}>Registra un NTAG215 para iniciar sesión desde Chrome en Android.</Text>
+            <Field label="Nombre del tag" value={tagName} onChangeText={setTagName} />
+            {pendingProvision ? (
+              <>
+                <Text style={styles.dateHint}>Al escribir, se reemplazará el contenido NDEF actual del tag.</Text>
+                <AppButton
+                  title={busy ? "Acerca el tag al teléfono..." : "Escribir credencial"}
+                  disabled={busy}
+                  onPress={writeWebTag}
+                />
+                <AppButton
+                  title="Cancelar registro"
+                  variant="secondary"
+                  disabled={busy}
+                  onPress={cancelWebTag}
+                />
+              </>
+            ) : (
+              <AppButton
+                title={busy ? "Preparando tag..." : "Preparar NTAG215"}
+                disabled={busy || !tagName.trim()}
+                onPress={prepareWebTag}
+              />
+            )}
+          </>
+        ) : Platform.OS === "web" ? (
+          <Text style={styles.mutedText}>Para registrar tags desde web, abre este sitio en Chrome en Android con NFC activado. En otros navegadores puedes usar usuario y contraseña.</Text>
         ) : (
           <>
             <Text style={styles.mutedText}>Registra un NTAG215 para iniciar sesión acercándolo al teléfono.</Text>
@@ -1408,7 +1613,7 @@ function AccountScreen({ username, onLogout }) {
           <View key={tag.id} style={styles.tagRow}>
             <View style={styles.shoppingInfo}>
               <Text style={styles.productName}>{tag.nombre}</Text>
-              <Text style={styles.productMeta}>{tag.uid_tag} · {tag.activo ? "Activo" : "Revocado"}</Text>
+              <Text style={styles.productMeta}>{tag.uid_tag} · {pendingProvision?.id === tag.id ? "Pendiente de escritura" : tag.activo ? "Activo" : "Revocado"}</Text>
             </View>
             {tag.activo ? <AppButton compact variant="danger" title="Revocar" onPress={() => removeTag(tag)} /> : null}
           </View>

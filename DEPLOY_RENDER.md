@@ -42,3 +42,7 @@ Después de revocar las credenciales antiguas, crea y autoriza credenciales OAut
 El Blueprint también crea el sitio estático `notvence-mobile-web`, que publica la versión web de Expo en `https://notvence-mobile-web.onrender.com`. Usa ese enlace para abrir la interfaz móvil en un navegador; el servicio Python existente continúa atendiendo la API en `https://notvene-copia-1.onrender.com/api`.
 
 El sitio estático compila con `npm ci` y `npm run build:web` dentro de `mobile/`. La URL de la API está configurada por defecto en `mobile/src/api/config.ts`; puedes cambiarla con `EXPO_PUBLIC_API_URL` antes de compilar si usas otro backend.
+
+### Acceso NFC desde la web
+
+El acceso y registro NFC desde el navegador requiere HTTPS, NFC activado y un navegador compatible, como Chrome en Android. En la sección **Cuenta → Acceso NFC**, prepara el tag y luego pulsa **Escribir credencial** para grabar el NTAG215. En iPhone/Safari y en equipos sin Web NFC se debe iniciar sesión con usuario y contraseña.

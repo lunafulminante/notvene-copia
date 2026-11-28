@@ -34,8 +34,8 @@ class AuthOut(BaseModel):
 
 
 class NfcLoginPayload(BaseModel):
-    uid_tag: str = Field(min_length=1, max_length=64)
     tag_secret: str = Field(min_length=32, max_length=128)
+    uid_tag: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class NfcTagOut(BaseModel):
@@ -53,7 +53,7 @@ class NfcProvisionOut(NfcTagOut):
 
 
 class NfcTagPayload(BaseModel):
-    uid_tag: str = Field(min_length=1, max_length=64)
+    uid_tag: str | None = Field(default=None, min_length=1, max_length=64)
     nombre: str = Field(default="Tag principal", min_length=1, max_length=80)
 
 
@@ -151,27 +151,28 @@ def login(payload: LoginPayload):
 @router.post("/nfc-login", response_model=AuthOut)
 def nfc_login(payload: NfcLoginPayload):
     """Valida un tag registrado y crea la misma sesión JWT del login normal."""
-    uid_tag = payload.uid_tag.strip()
+    uid_tag = payload.uid_tag.strip() if payload.uid_tag else None
     tag_secret = payload.tag_secret.strip()
     conexion = get_connection()
     cursor = conexion.cursor()
-    cursor.execute(
-        """
-        SELECT u.nombre
+    query = """
+        SELECT u.nombre, n.id
         FROM casa_nfc n
         JOIN usuario u ON u.id_casa = n.id_casa
-        WHERE n.uid_tag = %s
-          AND n.token_hash = %s
+        WHERE n.token_hash = %s
           AND n.activo = TRUE
-        LIMIT 1
-        """,
-        (uid_tag, _hash_tag_secret(tag_secret)),
-    )
+    """
+    params = [_hash_tag_secret(tag_secret)]
+    if uid_tag:
+        query += " AND n.uid_tag = %s"
+        params.append(uid_tag)
+    query += " LIMIT 1"
+    cursor.execute(query, tuple(params))
     usuario = cursor.fetchone()
     if usuario:
         cursor.execute(
-            "UPDATE casa_nfc SET ultimo_uso = CURRENT_TIMESTAMP WHERE uid_tag = %s",
-            (uid_tag,),
+            "UPDATE casa_nfc SET ultimo_uso = CURRENT_TIMESTAMP WHERE id = %s",
+            (usuario[1],),
         )
         conexion.commit()
     cursor.close()
@@ -213,7 +214,13 @@ def provision_nfc_tag(
 ):
     """Registra un tag y devuelve su secreto para escribirlo físicamente una sola vez."""
     _, id_casa = user_casa
-    uid_tag = payload.uid_tag.strip()
+    uid_tag = (
+        payload.uid_tag.strip()
+        if payload.uid_tag
+        else f"WEB-{secrets.token_urlsafe(24)}"
+    )
+    if not uid_tag:
+        raise HTTPException(status_code=422, detail="El identificador del tag no puede estar vacío.")
     tag_secret = secrets.token_urlsafe(32)
     conexion = get_connection()
     cursor = conexion.cursor(dictionary=True)
