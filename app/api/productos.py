@@ -45,53 +45,6 @@ def obtener_correo_casa(id_casa: int) -> str | None:
         
 
 
-def enviar_alertas_producto(
-    producto: dict,
-    id_casa: int,
-) -> None:
-    """Envía correos por las alertas activas del producto."""
-    alertas = producto.get("alertas", [])
-
-    if not alertas:
-        return
-
-    destinatario = obtener_correo_casa(id_casa)
-
-    if not destinatario:
-        logging.warning(
-            "No se encontró un correo para la casa %s.",
-            id_casa,
-        )
-        return
-
-    tipos_correo = {
-        "Stock bajo": "STOCK_BAJO",
-        "Por vencer": "POR_VENCER",
-        "Vencido": "VENCIDO",
-    }
-
-    for alerta in alertas:
-        tipo = tipos_correo.get(alerta)
-
-        if not tipo:
-            continue
-
-        try:
-            enviar_aviso(
-                destinatario=destinatario,
-                nombre_producto=producto["nombre"],
-                cantidad=producto["cantidad"],
-                presentacion=producto["presentacion"],
-                fecha_vencimiento=producto.get("vence"),
-                tipo=tipo,
-            )
-        except Exception:
-            logging.exception(
-                "No se pudo enviar la alerta '%s' del producto '%s'.",
-                alerta,
-                producto.get("nombre"),
-            )
-
 def enviar_alertas_producto(producto: dict, id_casa: int) -> None:
     alertas = producto.get("alertas", [])
 
@@ -102,8 +55,16 @@ def enviar_alertas_producto(producto: dict, id_casa: int) -> None:
         print("[CORREO] El producto no tiene alertas.")
         return
 
-    destinatario = obtener_correo_casa(id_casa)
-    print(f"[CORREO] Destinatario encontrado: {bool(destinatario)}")
+    try:
+        destinatario = obtener_correo_casa(id_casa)
+        print(f"[CORREO] Destinatario encontrado: {bool(destinatario)}")
+
+    except Exception as error:
+        logging.exception(
+            "[CORREO] Error al obtener el correo: %s",
+            error,
+        )
+        return
 
     if not destinatario:
         print("[CORREO] No se encontró el correo del usuario.")
@@ -127,9 +88,9 @@ def enviar_alertas_producto(producto: dict, id_casa: int) -> None:
 
             enviar_aviso(
                 destinatario=destinatario,
-                nombre_producto=producto["nombre"],
-                cantidad=producto["cantidad"],
-                presentacion=producto["presentacion"],
+                nombre_producto=producto.get("nombre", ""),
+                cantidad=producto.get("cantidad", 0),
+                presentacion=producto.get("presentacion", ""),
                 fecha_vencimiento=producto.get("vence"),
                 tipo=tipo,
             )
@@ -137,8 +98,13 @@ def enviar_alertas_producto(producto: dict, id_casa: int) -> None:
             print(f"[CORREO] Función de envío terminada: {tipo}")
 
         except Exception as error:
-            print(f"[CORREO] ERROR: {type(error).__name__}: {error}")
-            
+            logging.exception(
+                "[CORREO] ERROR enviando %s: %s",
+                tipo,
+                error,
+            )
+
+
 @router.get(
     "",
     response_model=list[ProductOut],
@@ -160,22 +126,23 @@ def listar_productos(
     if categoria:
         productos = [
             p for p in productos
-            if p["categoria"] == categoria
+            if p.get("categoria") == categoria
         ]
 
     if estado:
         productos = [
             p for p in productos
-            if p["estado"] == estado
-            or estado in p.get("alertas", [])
+            if p.get("estado") == estado
+            or estado in (p.get("alertas") or [])
         ]
 
     if q:
         needle = q.strip().lower()
+
         productos = [
             p for p in productos
-            if needle in p["nombre"].lower()
-            or needle in p["codigo"].lower()
+            if needle in str(p.get("nombre", "")).lower()
+            or needle in str(p.get("codigo", "")).lower()
         ]
 
     return productos
@@ -236,10 +203,11 @@ def crear_producto(
         )
 
     # Intentar enviar las alertas después de guardar el producto.
+    # Un fallo de correo no debe deshacer el registro.
     try:
         enviar_alertas_producto(producto, id_casa)
+
     except Exception:
-        # Un fallo de correo no debe deshacer el registro del producto.
         logging.exception(
             "No se pudieron procesar las alertas del producto '%s'.",
             producto.get("nombre"),
